@@ -1,0 +1,22 @@
+# raw device captures contain viewing history and network details
+feasibility/raw/
+
+# Android
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# extension / packaging
+node_modules/
+dist/
+*.zip
+*.crx
+*.pem
+
+# misc
+*.log
+.env
