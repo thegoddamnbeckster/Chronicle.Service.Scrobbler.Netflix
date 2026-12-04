@@ -14,7 +14,7 @@ public final class Reporter {
     /** Identified this soon after the first position, and this far in: a resume. */
     static final double RESUME_WINDOW = 20, RESUME_AT = 5;
     /** Added to the device's name, so Chronicle shows where the playback came from. */
-    private static final String SOURCE = " \u00b7 Netflix";
+    static final String SOURCE = " \u00b7 Netflix";
 
     public static final class Report {
         public final Viewing viewing;

@@ -8,7 +8,8 @@ class WatchedTest {
     private final Fakes.FakeAccount account = new Fakes.FakeAccount();
     private final Outbox outbox = new Outbox(null, Outbox.CAP, new Log(null));
     private final Scrobbler scrobbler =
-            new Scrobbler(outbox, account, clock, new Log(null), () -> { });
+            new Scrobbler(outbox, account, clock, new Log(null), () -> { },
+                    notice -> { });
     private double position = 0;
 
     /** Plays a film for this many half seconds. */

@@ -20,6 +20,7 @@ class DeliveryTest {
     private final Fakes.FakeClock clock = new Fakes.FakeClock();
     private final Fakes.FakeAccount account = new Fakes.FakeAccount();
     private final List<Map<String, Object>> received = new ArrayList<>();
+    private final List<Map<String, Object>> notices = new ArrayList<>();
     private int status = 200;
     private boolean success = true, offline;
     private long retryAfter;
@@ -29,6 +30,11 @@ class DeliveryTest {
         public Reply scrobble(Map<String, Object> body, String key) throws IOException {
             Reply r = answer();
             if (r.ok()) received.add(body);
+            return r;
+        }
+        public Reply unidentified(Map<String, Object> body, String key) throws IOException {
+            Reply r = answer();
+            if (r.ok()) notices.add(body);
             return r;
         }
         public Reply me(String key) throws IOException {
@@ -206,7 +212,8 @@ class DeliveryTest {
         account.key = null;
         account.address = null;
         Outbox box = memory();
-        Scrobbler scrobbler = new Scrobbler(box, account, clock, new Log(null), () -> { });
+        Scrobbler scrobbler = new Scrobbler(box, account, clock, new Log(null), () -> { },
+                notice -> { });
         play(scrobbler);
         eq(0, box.size());
         eq(Sender.IDLE, new Sender(box, account, clock, new Log(null)).step());
@@ -218,7 +225,7 @@ class DeliveryTest {
         Outbox box = new Outbox(Fakes.tempFile("outbox.json"), Outbox.CAP, log);
         Sender s = new Sender(box, account, clock, log);
         s.connect(server);
-        play(new Scrobbler(box, account, clock, log, () -> s.step()));
+        play(new Scrobbler(box, account, clock, log, () -> s.step(), s::unidentified));
         yes(received.size() >= 2, "delivered " + received.size());
         eq("Some Film", received.get(0).get("title"));
         status = 401;
@@ -242,6 +249,61 @@ class DeliveryTest {
             clock.pass(1000);
             scrobbler.sample(Tracker.PLAYING, (clock.mono - start) / 1000.0, clock.mono);
         }
+    }
+
+    void testUnidentifiedPlaybackIsToldOnceWithoutText() throws IOException {
+        File logFile = Fakes.tempFile("app.log");
+        Log log = new Log(logFile);
+        Outbox box = memory();
+        Sender s = sender(box);
+        Scrobbler scrobbler = new Scrobbler(box, account, clock, log, () -> { }, s::unidentified);
+        long start = clock.mono;
+        scrobbler.phrase("Loading video", clock.mono);
+        scrobbler.phrase("Playing", clock.mono);
+        scrobbler.phrase("Somebody's name", clock.mono);
+        for (int i = 0; i < 700; i++) {
+            clock.pass(1000);
+            scrobbler.sample(Tracker.PLAYING, (clock.mono - start) / 1000.0, clock.mono);
+            s.step();
+        }
+        eq(1, notices.size());
+        eq("Test TV \u00b7 Netflix", notices.get(0).get("deviceName"));
+        String sent = Json.write(notices.get(0));
+        yes(sent.contains("LOADING") && sent.contains("OTHER"), "kinds sent");
+        yes(!sent.contains("Somebody"), "no text sent");
+        String written = new String(Files.readAllBytes(logFile.toPath()), "UTF-8");
+        yes(written.contains("nothing identified") && !written.contains("Somebody"), "log");
+        eq(0, box.size());
+    }
+
+    private static Map<String, Object> word() {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("deviceName", "TV");
+        return body;
+    }
+
+    void testANoticeIsRetriedThroughTroubleAndDroppedByAnOlderChronicle() {
+        Sender s = sender(memory());
+        s.unidentified(word());
+        status = 500;
+        eq(30_000L, s.step());
+        clock.pass(30_000);
+        status = 200;
+        eq(0L, s.step());
+        eq(1, notices.size());
+        eq(Sender.IDLE, s.step());
+        s.unidentified(word());
+        status = 404;
+        eq(0L, s.step());
+        eq(Sender.IDLE, s.step());
+    }
+
+    void testAStaleNoticeIsForgotten() {
+        Sender s = sender(memory());
+        s.unidentified(word());
+        clock.pass(3_600_001);
+        eq(Sender.IDLE, s.step());
+        eq(0, notices.size());
     }
 
     void testTheOutboxSurvivesARestart() throws IOException {

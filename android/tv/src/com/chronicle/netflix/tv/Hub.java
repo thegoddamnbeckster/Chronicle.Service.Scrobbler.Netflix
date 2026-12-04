@@ -46,7 +46,10 @@ final class Hub {
         sender = new Sender(outbox, store, store, log);
         tracking = thread("tracking");
         sending = thread("sending");
-        scrobbler = new Scrobbler(outbox, store, store, log, this::send);
+        scrobbler = new Scrobbler(outbox, store, store, log, this::send, notice -> {
+            sender.unidentified(notice);
+            send();
+        });
         sending.post(this::connect);
     }
 

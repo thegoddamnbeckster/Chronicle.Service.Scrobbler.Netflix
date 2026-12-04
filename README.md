@@ -7,10 +7,10 @@ Netflix playback scrobbler for [Chronicle](https://github.com/thegoddamnbeckster
 Sends what Netflix is playing (movies and TV episodes: title, progress, completion) to your Chronicle server, whichever Netflix profile is watching. After setup it shows nothing unless you open it.
 
 **App ID:** `com.chronicle.netflix.tv` (Android TV)
-**Version:** 0.1.0
+**Version:** 0.2.0
 **Platform:** Android TV (tried on an NVIDIA SHIELD only). The Windows extension and the phone app are not built.
 **Auth:** QR code device authentication (no password typed into the TV), or your Chronicle password once, never saved
-**Status:** The Android TV app builds, its tests pass, and it has reported playback from one SHIELD. No release is published yet.
+**Status:** The Android TV app builds, its tests pass, and it has reported playback from one SHIELD. Releases are on the GitHub releases page.
 
 ---
 
@@ -20,6 +20,7 @@ Sends what Netflix is playing (movies and TV episodes: title, progress, completi
 - [Requirements](#requirements)
 - [Setup](#setup)
 - [Settings](#settings)
+- [When Netflix cannot be identified](#when-netflix-cannot-be-identified)
 - [After updating the app](#after-updating-the-app)
 - [Known limits](#known-limits)
 - [Permissions and access](#permissions-and-access)
@@ -34,6 +35,12 @@ Sends what Netflix is playing (movies and TV episodes: title, progress, completi
 Netflix offers no way to ask what is playing. The app gets it from the speech Netflix produces for its voice guidance: it becomes the TV's speech engine, picks the title, episode, time remaining and playback state out of what Netflix says, and answers Netflix with silence. Playback position comes from the media session, which needs notification access. Chronicle receives a report every 30 seconds while playing, one when you pause, and one when playback ends or you back out.
 
 Android setup needs no browser and no computer. A browser is only an option for downloading the install file.
+
+---
+
+## When Netflix cannot be identified
+
+If Netflix has played for 5 minutes and the app still has nothing it can report, it tells your Chronicle server, which puts up a notification there naming the TV. Nothing is shown or said on the TV. It tells once, and not again until something has been identified (or the app has restarted). Chronicle has to be new enough to accept it.
 
 ---
 
@@ -176,6 +183,7 @@ Your sign-in, key and reports go only to your Chronicle address.
 - **Sign-in by QR code:** the TV's name. Chronicle draws the code, you approve it on your phone, and the app collects a device key. The app never sees your password.
 - **Sign-in by password:** your user name and password, once. The app signs in, approves its own device code, signs out, and keeps a device key. The password is not saved.
 - **Reports:** title, movie or episode, season, episode number and episode title or the year, progress, this TV's "watched at" setting, the TV's name followed by "· Netflix" (so Chronicle's Now playing card and history show the source), and for a report sent late, the time it happened. Reports go every 30 seconds while playing, once where you pause, and once when playback ends or you back out.
+- **When nothing can be identified:** the TV's name, how long Netflix has been playing, and which kinds of announcement were heard and how long ago (for example "loading", "playing", "other"). None of the words.
 
 Plain `http://` is allowed, because many home servers use it. Over plain HTTP, your password, key and reports cross your network unencrypted. Redirects are not followed.
 
@@ -185,7 +193,7 @@ Plain `http://` is allowed, because many home servers use it. Over plain HTTP, y
 - The name of the previous speech engine.
 - The "watched at" setting.
 - Reports not yet delivered (at most 500), including titles. Signing in again keeps them, and they go to whichever Chronicle you signed in to.
-- A small rolling log: setup, sign-in, what kind of report was sent and how far through, and errors. No titles, spoken text, password or key. Setup errors include the system's own error message.
+- A small rolling log: setup, sign-in, what kind of report was sent and how far through, which kinds of announcement were heard when something could not be identified, and errors. No titles, spoken text, password or key. Setup errors include the system's own error message.
 
 None of this is included in Android backups.
 
