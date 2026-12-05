@@ -23,6 +23,10 @@ public final class Tracker {
     /** Within that time, a move this big without a seek means other content. */
     private static final double RELOAD_JUMP = 60;
     private static final int HEARD = 60;
+    /** A resumed viewing starts this close to where it was stopped. */
+    private static final double RESUME_NEAR = 90;
+    /** A time left that puts the length this far out belongs to something else. */
+    private static final double OTHER_LENGTH = 120;
 
     private static final class Sample {
         final double t, position; final int state;
@@ -55,8 +59,12 @@ public final class Tracker {
             // Netflix resets to 0 or removes the session when left: keep what was seen
             if (v.position >= 0) v.left = v.hasLeft = true;
             v.playing = false;
+            if (state != PLAYING && state != PAUSED && v.position >= 0
+                    && t - skippedAt > SEEK_GRACE)
+                v.stopped = true;
             return;
         }
+        if (v.stopped) { v.playing = false; return; }
         if (v.left) {
             // carry on only if this is plainly where the viewing was
             if (v.length() > 0
@@ -87,7 +95,8 @@ public final class Tracker {
     private void settle(double now) {
         if (!pending || now < pendingAt + SETTLE) return;
         pending = false;
-        if (current == null || current.ended || current.left || current.restarted) return;
+        if (current == null || current.ended || current.left && !current.stopped
+                || current.restarted) return;
         double when = pendingAt + SETTLE;
         Sample best = null;
         for (Iterator<Sample> i = samples.descendingIterator(); i.hasNext();) {
@@ -99,7 +108,27 @@ public final class Tracker {
         double position = best.position
                 + (best.state == PLAYING ? when - best.t : 0);
         double played = pendingState == PLAYING ? SETTLE : 0;
-        current.estimate((int) Math.round(position - played + pendingLeft));
+        int length = (int) Math.round(position - played + pendingLeft);
+        int known = current.length();
+        if (current.stopped) {
+            if (known > 0 && Math.abs(length - known) <= Viewing.AGREE
+                    && Math.abs(position - current.position) <= RESUME_NEAR) {
+                current.stopped = false; // plainly the same one, resumed
+                current.left = false;
+            } else {
+                replace(now);
+            }
+        } else if (known > 0 && Math.abs(length - known) > OTHER_LENGTH) {
+            replace(now); // the name belonged to what played before
+        }
+        current.estimate(length);
+    }
+
+    /** Something else is on screen and nothing has named it. */
+    private void replace(double t) {
+        Phrase.Kind last = lastKind;
+        begin(t);
+        lastKind = last;
     }
 
     /** One phrase Netflix spoke. */
@@ -143,8 +172,8 @@ public final class Tracker {
             return p.kind;
         }
         switch (p.kind) {
-            case PLAYING: scrubbing = false; v.left = false; break;
-            case PAUSED: v.left = false; v.playing = false; break;
+            case PLAYING: scrubbing = false; v.left = v.stopped; break;
+            case PAUSED: v.left = v.stopped; v.playing = false; break;
             case SKIPPED: // it was a seek
                 v.restarted = false;
                 v.reloadedAt = -1;
@@ -196,7 +225,7 @@ public final class Tracker {
 
     /** Netflix named this viewing again: it is still the one on screen. */
     private static void carryOn(Viewing v) {
-        v.left = v.hasLeft = v.restarted = false;
+        v.left = v.hasLeft = v.restarted = v.stopped = false;
         v.reloadedAt = -1;
     }
 
@@ -205,6 +234,7 @@ public final class Tracker {
         candidate = text;
         candidateAt = t;
         hintAt = -100;
+        if (v.title == null && v.stopped) v = switchTo(t); // its lengths were another's
         if (v.title != null) {
             if (v.title.equals(text)) {
                 carryOn(v);

@@ -21,6 +21,9 @@ public final class Viewing {
     public boolean ended;
     /** Netflix's media session stopped or went away. */
     public boolean left;
+    /** Netflix's session really stopped. What plays next may be anything, so only the title
+     *  spoken again, or a time left that fits, makes it this viewing once more. */
+    boolean stopped;
     /** The session has gone away at least once since the title was last confirmed. */
     boolean hasLeft;
     /** When "Loading video" was heard again (a seek, or something else starting), or -1. */

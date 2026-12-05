@@ -128,6 +128,51 @@ class TrackerTest {
         eq("Second Film", s.tracker.current().title);
     }
 
+    /** Seen on the TV: one show stopped a little way in, another started the next morning
+     *  with nothing said but "Playing" and, later, its time left. */
+    void testAnotherShowAfterAStopDoesNotTakeTheOldName() {
+        Script s = capture().start().until(8);
+        Viewing old = s.tracker.current();
+        double seen = old.position;
+        s.session = t -> new double[] { Tracker.STOPPED, 0 };
+        s.until(20);
+        int sent = s.reports.size();
+        s.session = t -> new double[] { Tracker.PLAYING, t - 20 };
+        s.until(24).say(24, "Playing").until(60);
+        eq(seen, old.position);
+        eq(old, s.tracker.current());
+        s.say(60, "Paused").say(60.1, "21 minutes remaining");
+        s.session = t -> new double[] { Tracker.PAUSED, 40 };
+        s.until(75);
+        yes(s.tracker.current() != old, "a new viewing");
+        eq(null, s.tracker.current().title);
+        for (int i = sent; i < s.reports.size(); i++)
+            yes(s.reports.get(i).viewing == old && s.reports.get(i).percent < 20, "only the old stop");
+    }
+
+    void testTheSameFilmResumedAfterAStopCarriesOnOnceItsTimeFits() {
+        Script s = capture().start().until(8);
+        Viewing old = s.tracker.current();
+        double seen = old.position;
+        int length = old.length();
+        s.session = t -> new double[] { Tracker.STOPPED, 0 };
+        s.until(20);
+        s.session = t -> new double[] { Tracker.PLAYING, seen + t - 20 };
+        s.until(21).say(21, "Playing")
+                .say(21.1, (int) ((length - seen - 1) / 60) + " minutes, "
+                        + (int) ((length - seen - 1) % 60) + " seconds remaining").until(40);
+        eq(old, s.tracker.current());
+        yes(!old.left && old.position > seen + 10, "followed again");
+    }
+
+    void testAVeryDifferentTimeLeftDropsTheName() {
+        Script s = new Script(Script.playing(100, 1e9)).start().until(20);
+        Viewing old = s.tracker.current();
+        s.say(20, "Playing").say(20.1, "1 hour, 30 minutes remaining").until(30);
+        yes(s.tracker.current() != old, "a new viewing");
+        eq(null, s.tracker.current().title);
+    }
+
     void testFallingBackToTheStartWithoutASeekStopsTheViewing() {
         Script s = new Script(Script.playing(600, 1e9)).say(0, "Loading video")
                 .say(1, "Playing").say(1.1, "1 minute, 42 seconds remaining").until(20);

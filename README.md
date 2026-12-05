@@ -7,7 +7,7 @@ Netflix playback scrobbler for [Chronicle](https://github.com/thegoddamnbeckster
 Sends what Netflix is playing (movies and TV episodes: title, progress, completion) to your Chronicle server, whichever Netflix profile is watching. After setup it shows nothing unless you open it.
 
 **App ID:** `com.chronicle.netflix.tv` (Android TV)
-**Version:** 0.2.0
+**Version:** 0.2.1
 **Platform:** Android TV (tried on an NVIDIA SHIELD only). The Windows extension and the phone app are not built.
 **Auth:** QR code device authentication (no password typed into the TV), or your Chronicle password once, never saved
 **Status:** The Android TV app builds, its tests pass, and it has reported playback from one SHIELD. Releases are on the GitHub releases page.
@@ -93,6 +93,8 @@ Netflix connects to the speech engine when it starts and does not connect again 
 
 - English announcements only.
 - A viewing is reported only once Netflix has said both the title and the time remaining.
+- Netflix does not always say the title. Such a viewing is not reported.
+- After Netflix is stopped or left, the old title is used again only if Netflix says it again, or says a time remaining that fits where that viewing was stopped. A time remaining that puts the length more than two minutes out also drops the title. Nothing is recorded rather than a guess.
 - After the app is updated, Netflix has to be restarted. See [After updating the app](#after-updating-the-app).
 - Not yet tried with the official app: the report sent on pause, the Watched at screen, a TV episode, password sign-in, a restart, next-episode autoplay, ads, and any TV other than an NVIDIA SHIELD.
 
