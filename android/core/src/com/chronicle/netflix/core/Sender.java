@@ -20,7 +20,12 @@ public final class Sender {
         Reply scrobble(Map<String, Object> body, String apiKey) throws IOException;
         Reply me(String apiKey) throws IOException;
         Reply unidentified(Map<String, Object> body, String apiKey) throws IOException;
+        /** This device has stopped, paused or finished: Chronicle drops it from Now Playing. */
+        Reply stopped(Map<String, Object> body, String apiKey) throws IOException;
     }
+
+    /** Word that playback stopped is moot once it is this old. */
+    private static final long STOP_LIFE = 120_000;
 
     /** Word of unidentified playback is worthless once it is this old. */
     private static final long NOTICE_LIFE = 3_600_000;
@@ -37,6 +42,9 @@ public final class Sender {
     /** Unidentified playback still to be told, and when it was noticed. Not kept on disk. */
     private Map<String, Object> notice;
     private long noticeAt;
+    /** The device's "stopped" word, still to be told once the reports are delivered. */
+    private Map<String, Object> stop;
+    private long stopAt;
 
     public Sender(Outbox outbox, Account account, Clock clock, Log log) {
         this.outbox = outbox;
@@ -62,6 +70,40 @@ public final class Sender {
     public synchronized void unidentified(Map<String, Object> body) {
         notice = body;
         noticeAt = clock.mono();
+    }
+
+    /** Tell Chronicle, once the reports are delivered, that playback stopped; null cancels
+     *  it, because something is playing again and a stop told after that would hide it. */
+    public synchronized void stopped(Map<String, Object> body) {
+        stop = body;
+        stopAt = clock.mono();
+    }
+
+    private synchronized Map<String, Object> stop() {
+        if (stop != null && clock.mono() - stopAt > STOP_LIFE) stop = null;
+        return stop;
+    }
+
+    private long tellStop(Transport via, String key, Map<String, Object> body) throws IOException {
+        Reply reply = via.stopped(body, key);
+        if (replaced(via, key) && !reply.ok()) return 0;
+        learn(reply);
+        synchronized (this) {
+            if (reply.ok()) {
+                if (stop == body) stop = null;
+                retryAt = delay = 0;
+                log.line("told Chronicle that playback stopped");
+                return 0;
+            }
+            int status = reply.status;
+            // an older Chronicle has no such address: nothing to retry
+            if (status >= 400 && status < 500 && status != 401 && status != 408 && status != 429) {
+                if (stop == body) stop = null;
+                log.line("Chronicle did not take the stop (" + status + "): dropped");
+                return 0;
+            }
+        }
+        return trouble(reply, null);
     }
 
     private synchronized Map<String, Object> notice() {
@@ -102,9 +144,11 @@ public final class Sender {
         long now = clock.mono();
         if (now < retryAt) return retryAt - now;
         Outbox.Item item = outbox.first();
-        Map<String, Object> word = item == null ? notice() : null;
-        if (item == null && word == null) return IDLE;
+        Map<String, Object> ended = item == null ? stop() : null;
+        Map<String, Object> word = item == null && ended == null ? notice() : null;
+        if (item == null && ended == null && word == null) return IDLE;
         try {
+            if (ended != null) return tellStop(via, key, ended);
             if (item == null) return tell(via, key, word);
             boolean live = !item.attempted && item.boot == clock.boot()
                     && now - item.mono <= LIVE;

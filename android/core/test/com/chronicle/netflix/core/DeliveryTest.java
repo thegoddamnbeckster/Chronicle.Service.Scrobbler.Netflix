@@ -21,6 +21,7 @@ class DeliveryTest {
     private final Fakes.FakeAccount account = new Fakes.FakeAccount();
     private final List<Map<String, Object>> received = new ArrayList<>();
     private final List<Map<String, Object>> notices = new ArrayList<>();
+    private final List<Map<String, Object>> stops = new ArrayList<>();
     private int status = 200;
     private boolean success = true, offline;
     private long retryAfter;
@@ -35,6 +36,11 @@ class DeliveryTest {
         public Reply unidentified(Map<String, Object> body, String key) throws IOException {
             Reply r = answer();
             if (r.ok()) notices.add(body);
+            return r;
+        }
+        public Reply stopped(Map<String, Object> body, String key) throws IOException {
+            Reply r = answer();
+            if (r.ok()) stops.add(body);
             return r;
         }
         public Reply me(String key) throws IOException {
@@ -274,6 +280,75 @@ class DeliveryTest {
         String written = new String(Files.readAllBytes(logFile.toPath()), "UTF-8");
         yes(written.contains("nothing identified") && !written.contains("Somebody"), "log");
         eq(0, box.size());
+    }
+
+    void testAStopIsToldAfterTheReportsAreDeliveredAndOnlyOnce() {
+        Outbox box = memory();
+        Sender s = sender(box);
+        box.add(item("a", true));
+        s.stopped(word());
+        eq(0L, s.step());                 // the report goes first
+        eq(0, stops.size());
+        eq(0L, s.step());                 // then the word that playback stopped
+        eq(1, stops.size());
+        eq(Sender.IDLE, s.step());
+    }
+
+    void testAStopThatPlaybackOvertookIsNeverTold() {
+        Sender s = sender(memory());
+        s.stopped(word());
+        s.stopped(null);                  // something is playing again
+        eq(Sender.IDLE, s.step());
+        eq(0, stops.size());
+    }
+
+    void testAStopIsRetriedThroughTroubleDroppedWhenOldAndByAnOlderChronicle() {
+        Sender s = sender(memory());
+        s.stopped(word());
+        status = 500;
+        eq(30_000L, s.step());
+        clock.pass(30_000);
+        status = 200;
+        eq(0L, s.step());
+        eq(1, stops.size());
+
+        s.stopped(word());
+        clock.pass(121_000);              // too old to matter
+        eq(Sender.IDLE, s.step());
+        s.stopped(word());
+        status = 404;
+        eq(0L, s.step());
+        eq(Sender.IDLE, s.step());
+        eq(1, stops.size());
+    }
+
+    void testEndingAViewingTellsChronicleItStoppedAndPlayingCancelsIt() {
+        Outbox box = memory();
+        Sender s = sender(box);
+        Scrobbler scrobbler = new Scrobbler(box, account, clock, new Log(null), () -> { },
+                s::unidentified, s::stopped);
+        play(scrobbler);                  // playing: any stop is void
+        for (int i = 0; i < 10 && s.step() != Sender.IDLE; i++) { }
+        eq(0, stops.size());
+        scrobbler.phrase("Loading video", clock.mono);   // the next title: the viewing is left
+        scrobbler.sample(Tracker.STOPPED, 0, clock.mono);
+        for (int i = 0; i < 10 && s.step() != Sender.IDLE; i++) { clock.pass(1000); }
+        eq(1, stops.size());
+    }
+
+    void testPlayingAgainCancelsAStopThatWasNotYetTold() {
+        Outbox box = memory();
+        Sender s = sender(box);
+        Scrobbler scrobbler = new Scrobbler(box, account, clock, new Log(null), () -> { },
+                s::unidentified, s::stopped);
+        play(scrobbler);
+        for (int i = 0; i < 10 && s.step() != Sender.IDLE; i++) { }
+        clock.pass(20_000);
+        scrobbler.sample(Tracker.PAUSED, 85, clock.mono);       // paused: a stop is due
+        clock.pass(1000);
+        scrobbler.sample(Tracker.PLAYING, 86, clock.mono);      // playing again before it was told
+        for (int i = 0; i < 10 && s.step() != Sender.IDLE; i++) { clock.pass(1000); }
+        eq(0, stops.size());
     }
 
     private static Map<String, Object> word() {

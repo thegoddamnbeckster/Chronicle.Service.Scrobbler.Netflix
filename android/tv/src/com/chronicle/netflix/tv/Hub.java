@@ -49,6 +49,9 @@ final class Hub {
         scrobbler = new Scrobbler(outbox, store, store, log, this::send, notice -> {
             sender.unidentified(notice);
             send();
+        }, word -> {
+            sender.stopped(word);
+            if (word != null) send();
         });
         sending.post(this::connect);
     }

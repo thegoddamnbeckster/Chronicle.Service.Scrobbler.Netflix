@@ -15,6 +15,7 @@ public final class Scrobbler {
     private final Log log;
     private final Runnable added;
     private final Consumer<Map<String, Object>> unnamedPlayback;
+    private final Consumer<Map<String, Object>> stopped;
     private final Unnamed unnamed = new Unnamed();
     private Viewing logged;
     private String run;
@@ -23,6 +24,14 @@ public final class Scrobbler {
      *  @param unnamedPlayback given what to tell Chronicle when something plays unidentified */
     public Scrobbler(Outbox outbox, Account account, Clock clock, Log log, Runnable added,
             Consumer<Map<String, Object>> unnamedPlayback) {
+        this(outbox, account, clock, log, added, unnamedPlayback, body -> { });
+    }
+
+    /** @param stopped given the device's word that playback stopped (a viewing ended, was left
+     *  or is paused), or null when something is playing again and any such word is void */
+    public Scrobbler(Outbox outbox, Account account, Clock clock, Log log, Runnable added,
+            Consumer<Map<String, Object>> unnamedPlayback, Consumer<Map<String, Object>> stopped) {
+        this.stopped = stopped;
         this.outbox = outbox;
         this.account = account;
         this.clock = clock;
@@ -72,7 +81,11 @@ public final class Scrobbler {
         logged = v;
         if (account.apiKey() == null) return; // not set up: stay idle
         Reporter.Report report = reporter.poll(mono / 1000.0, v, account.deviceName());
-        if (report == null) return;
+        if (report == null) {
+            // playing again with nothing yet to say: a stop still waiting to be told would hide it
+            if (v != null && v.playing) stopped.accept(null);
+            return;
+        }
         Outbox.Item item = new Outbox.Item();
         if (run == null) run = Long.toString(clock.wall(), 36);
         item.viewing = run + "/" + report.viewing.started;
@@ -84,6 +97,14 @@ public final class Scrobbler {
         item.mono = mono;
         item.boot = clock.boot();
         outbox.add(item);
+        // The word that it stopped goes after the report, so it can never hide what a later one shows.
+        if (report.last || v.paused) {
+            Map<String, Object> word = new LinkedHashMap<>();
+            word.put("deviceName", account.deviceName() + Reporter.SOURCE);
+            stopped.accept(word);
+        } else {
+            stopped.accept(null);
+        }
         added.run();
     }
 }

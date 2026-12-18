@@ -113,6 +113,10 @@ public final class ChronicleClient implements Sender.Transport {
         return call("POST", "/api/v1/scrobble/unidentified", body, "X-API-Key", apiKey);
     }
 
+    @Override public Reply stopped(Map<String, Object> body, String apiKey) throws IOException {
+        return call("POST", "/api/v1/scrobble/stopped", body, "X-API-Key", apiKey);
+    }
+
     @Override public Reply me(String apiKey) throws IOException {
         return call("GET", "/api/v1/users/me", null, "X-API-Key", apiKey);
     }
